@@ -33,18 +33,21 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Accept Android SDK Licenses
+        shell: bash
+        run: |
+          sdkmanager --licenses < <(yes)
+
       - name: Install Android SDK Components
         run: |
           sdkmanager "platforms;android-35"
           sdkmanager "build-tools;35.0.0"
+          sdkmanager "platform-tools"
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Check Gradle Version
-        run: gradle --version
 
       - name: Clean Project
         run: gradle --no-daemon clean
@@ -60,11 +63,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Build Reports on Failure
+      - name: Upload Error Reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: Orbit-Launcher-Build-Error-Reports
+          name: Build-Error-Reports
           path: |
             app/build/reports/
             app/build/outputs/logs/
