@@ -1,5 +1,4 @@
-
-name: Orbit Launcher 3D - Version 2.0 Build
+name: Orbit Launcher 3D Version 2.0
 
 on:
   push:
@@ -32,17 +31,12 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK Licenses
-        shell: bash
-        run: |
-          sdkmanager --licenses < <(yes)
-
-      - name: Install Android SDK Components
-        run: |
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
-          sdkmanager "platform-tools"
+        with:
+          accept-android-sdk-licenses: true
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -68,8 +62,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Build-Error-Reports
-          path: |
-            app/build/reports/
-            app/build/outputs/logs/
+          path: app/build/reports/
           if-no-files-found: ignore
           
