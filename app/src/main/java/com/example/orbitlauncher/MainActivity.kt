@@ -1,255 +1,489 @@
+
 package com.example.orbitlauncher
 
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Color
+import android.content.pm.ResolveInfo
+import android.graphics.*
+import android.graphics.drawable.Drawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.widget.GridLayout
-import android.widget.ImageView
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextClock
-import android.widget.TextView
 import android.widget.Toast
-import android.graphics.Typeface
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : Activity(), SensorEventListener {
 
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
-    private lateinit var appGrid: GridLayout
+    private lateinit var orbitView: OrbitView
 
-    private val backgroundColor = Color.rgb(8, 12, 30)
-    private val accentColor = Color.rgb(70, 210, 255)
+    private val apps = mutableListOf<ResolveInfo>()
+    private var wallpaperUri: Uri? = null
+    private var squareIcons = false
+
+    companion object {
+        private const val PICK_WALLPAPER = 101
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        sensorManager =
-            getSystemService(SENSOR_SERVICE) as SensorManager
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemUI()
 
-        accelerometer =
-            sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-        createLauncher()
-        loadInstalledApps()
+        wallpaperUri = getPreferences(MODE_PRIVATE)
+            .getString("wallpaper_uri", null)?.let { Uri.parse(it) }
+
+        loadApps()
+        createInterface()
     }
 
-    private fun createLauncher() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(backgroundColor)
-            setPadding(dp(18), dp(25), dp(18), dp(12))
-        }
-
-        val title = TextView(this).apply {
-            text = "ORBIT"
-            textSize = 30f
-            setTextColor(accentColor)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            letterSpacing = 0.25f
-        }
-
-        val subtitle = TextView(this).apply {
-            text = "3D LAUNCHER"
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-            letterSpacing = 0.3f
-        }
-
-        val clock = TextClock(this).apply {
-            format12Hour = "hh:mm a"
-            format24Hour = "HH:mm"
-            textSize = 42f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(24), 0, dp(4))
-        }
-
-        val date = TextClock(this).apply {
-            format12Hour = "EEEE, dd MMMM"
-            format24Hour = "EEEE, dd MMMM"
-            textSize = 14f
-            setTextColor(Color.GRAY)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(22))
-        }
-
-        val section = TextView(this).apply {
-            text = "YOUR APPLICATIONS"
-            textSize = 13f
-            setTextColor(accentColor)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(10), 0, dp(12))
-        }
-
-        appGrid = GridLayout(this).apply {
-            columnCount = 4
-            alignmentMode = GridLayout.ALIGN_BOUNDS
-            useDefaultMargins = false
-        }
-
-        val scrollView = ScrollView(this).apply {
-            isFillViewport = true
-            addView(appGrid)
-        }
-
-        root.addView(title)
-        root.addView(subtitle)
-        root.addView(clock)
-        root.addView(date)
-        root.addView(section)
-
-        root.addView(
-            scrollView,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        )
-
-        setContentView(root)
+    private fun hideSystemUI() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility =
+            (View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
     }
 
-    private fun loadInstalledApps() {
-        appGrid.removeAllViews()
-
+    private fun loadApps() {
         val intent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
 
-        val apps = if (Build.VERSION.SDK_INT >= 33) {
+        val result = if (android.os.Build.VERSION.SDK_INT >= 33) {
             packageManager.queryIntentActivities(
                 intent,
-                PackageManager.ResolveInfoFlags.of(0)
+                android.content.pm.PackageManager.ResolveInfoFlags.of(0)
             )
         } else {
             @Suppress("DEPRECATION")
             packageManager.queryIntentActivities(intent, 0)
         }
 
-        val sortedApps = apps
-            .filter { it.activityInfo.packageName != packageName }
-            .sortedBy {
-                it.loadLabel(packageManager).toString().lowercase()
+        apps.clear()
+        apps.addAll(
+            result.filter {
+                it.activityInfo.packageName != packageName
+            }.sortedBy {
+                it.loadLabel(packageManager).toString().lowercase(Locale.getDefault())
             }
+        )
+    }
 
-        for (app in sortedApps) {
-            val packageName = app.activityInfo.packageName
-            val appName = app.loadLabel(packageManager).toString()
-            val appIcon = app.loadIcon(packageManager)
-
-            val item = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(4), dp(12), dp(4), dp(12))
-                isClickable = true
-                isFocusable = true
-
-                setOnClickListener {
-                    val launchIntent =
-                        packageManager.getLaunchIntentForPackage(packageName)
-
-                    if (launchIntent != null) {
-                        startActivity(launchIntent)
-                    } else {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Unable to open app",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            }
-
-            val icon = ImageView(this).apply {
-                setImageDrawable(appIcon)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }
-
-            item.addView(
-                icon,
-                LinearLayout.LayoutParams(dp(52), dp(52))
+    private fun createInterface() {
+        val root = FrameLayout(this)
+        orbitView = OrbitView()
+        root.addView(
+            orbitView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
+        )
 
-            val label = TextView(this).apply {
-                text = appName
-                textSize = 11f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                maxLines = 2
-                setPadding(0, dp(7), 0, 0)
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(20))
+        }
+
+        val wallpaperButton = Button(this).apply {
+            text = "Wallpaper"
+            textSize = 12f
+            isAllCaps = false
+            setOnClickListener { chooseWallpaper() }
+        }
+
+        val iconButton = Button(this).apply {
+            text = "Icon Style"
+            textSize = 12f
+            isAllCaps = false
+            setOnClickListener {
+                squareIcons = !squareIcons
+                orbitView.invalidate()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (squareIcons) "Square icons" else "Round icons",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        controls.addView(
+            wallpaperButton,
+            LinearLayout.LayoutParams(0, dp(48), 1f)
+        )
+        controls.addView(
+            iconButton,
+            LinearLayout.LayoutParams(0, dp(48), 1f)
+        )
+
+        val controlParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        )
+        root.addView(controls, controlParams)
+
+        setContentView(root)
+    }
+
+    private fun chooseWallpaper() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        startActivityForResult(intent, PICK_WALLPAPER)
+    }
+
+    @Deprecated("Deprecated by Android, retained for compatibility")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == PICK_WALLPAPER && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Some document providers do not support persistent permission.
             }
 
-            item.addView(
-                label,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
+            wallpaperUri = uri
+            getPreferences(MODE_PRIVATE).edit()
+                .putString("wallpaper_uri", uri.toString())
+                .apply()
 
-            val params = GridLayout.LayoutParams().apply {
-                width = 0
-                height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(
-                    GridLayout.UNDEFINED,
-                    1f
-                )
-                setMargins(dp(2), dp(2), dp(2), dp(2))
-            }
-
-            appGrid.addView(item, params)
+            orbitView.setWallpaper(uri)
         }
     }
 
     override fun onResume() {
         super.onResume()
-
         accelerometer?.let {
             sensorManager.registerListener(
                 this,
                 it,
-                SensorManager.SENSOR_DELAY_UI
+                SensorManager.SENSOR_DELAY_GAME
             )
         }
+        hideSystemUI()
     }
 
     override fun onPause() {
-        super.onPause()
         sensorManager.unregisterListener(this)
+        super.onPause()
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
 
-        val tilt = (-event.values[0] * 1.2f).coerceIn(-8f, 8f)
-
-        appGrid.animate()
-            .rotationY(tilt)
-            .setDuration(180)
-            .start()
+        orbitView.updateTilt(
+            event.values[0],
+            event.values[1]
+        )
     }
 
-    override fun onAccuracyChanged(
-        sensor: Sensor?,
-        accuracy: Int
-    ) {
-        // No action required
-    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private inner class OrbitView : View(this@MainActivity) {
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            textSize = dp(12).toFloat()
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+
+        private var rotation = 0f
+        private var tiltX = 0f
+        private var tiltY = 0f
+        private var backgroundDrawable: Drawable? = null
+        private var lastFrame = 0L
+
+        private val iconSize get() = dp(54).toFloat()
+        private val iconPositions = mutableListOf<Triple<Float, Float, ResolveInfo>>()
+
+        init {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            wallpaperUri?.let { setWallpaper(it) }
+        }
+
+        fun setWallpaper(uri: Uri) {
+            try {
+                backgroundDrawable = Drawable.createFromStream(
+                    contentResolver.openInputStream(uri),
+                    null
+                )
+                invalidate()
+            } catch (_: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Unable to load wallpaper",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        fun updateTilt(x: Float, y: Float) {
+            tiltX = (tiltX * 0.85f + x * 0.15f).coerceIn(-8f, 8f)
+            tiltY = (tiltY * 0.85f + y * 0.15f).coerceIn(-8f, 8f)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+
+            val now = System.nanoTime()
+            if (lastFrame != 0L) {
+                val delta = ((now - lastFrame) / 1_000_000_000f)
+                    .coerceIn(0f, 0.05f)
+                rotation += delta * 0.45f
+            }
+            lastFrame = now
+
+            drawBackground(canvas)
+            drawCenter(canvas)
+            drawOrbit(canvas)
+
+            postInvalidateOnAnimation()
+        }
+
+        private fun drawBackground(canvas: Canvas) {
+            val drawable = backgroundDrawable
+            if (drawable != null) {
+                drawable.setBounds(0, 0, width, height)
+                drawable.draw(canvas)
+
+                paint.color = Color.argb(115, 3, 8, 22)
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            } else {
+                canvas.drawColor(Color.rgb(5, 9, 25))
+
+                paint.shader = RadialGradient(
+                    width / 2f,
+                    height / 2f,
+                    width * 0.75f,
+                    intArrayOf(
+                        Color.rgb(20, 50, 85),
+                        Color.rgb(5, 9, 25)
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                paint.shader = null
+            }
+        }
+
+        private fun drawCenter(canvas: Canvas) {
+            val cx = width / 2f + tiltX * 2f
+            val cy = height / 2f - dp(25) + tiltY * 2f
+
+            paint.color = Color.argb(45, 70, 190, 255)
+            canvas.drawCircle(cx, cy, dp(105).toFloat(), paint)
+
+            paint.color = Color.WHITE
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = dp(38).toFloat()
+            paint.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+
+            val time = SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date())
+            canvas.drawText(time, cx, cy - dp(3), paint)
+
+            paint.textSize = dp(13).toFloat()
+            paint.color = Color.LTGRAY
+            val date = SimpleDateFormat(
+                "EEEE, dd MMM",
+                Locale.getDefault()
+            ).format(Date())
+            canvas.drawText(date, cx, cy + dp(25), paint)
+        }
+
+        private fun drawOrbit(canvas: Canvas) {
+            val cx = width / 2f + tiltX * 2f
+            val cy = height / 2f - dp(25) + tiltY * 2f
+            val radiusX = width * 0.39f
+            val radiusY = height * 0.29f
+
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1).toFloat()
+            paint.color = Color.argb(100, 70, 200, 255)
+            canvas.drawOval(
+                cx - radiusX,
+                cy - radiusY,
+                cx + radiusX,
+                cy + radiusY,
+                paint
+            )
+            paint.style = Paint.Style.FILL
+
+            iconPositions.clear()
+            if (apps.isEmpty()) return
+
+            val count = apps.size
+            val visibleCount = minOf(count, 12)
+
+            for (i in 0 until visibleCount) {
+                val angle = rotation + (2.0 * Math.PI * i / visibleCount)
+                val x = cx + cos(angle).toFloat() * radiusX
+                val y = cy + sin(angle).toFloat() * radiusY
+
+                val depth = ((sin(angle) + 1f) / 2f)
+                val scale = 0.72f + depth * 0.38f
+                val size = iconSize * scale
+
+                iconPositions.add(Triple(x, y, apps[i]))
+
+                drawAppIcon(canvas, apps[i], x, y, size)
+            }
+        }
+
+        private fun drawAppIcon(
+            canvas: Canvas,
+            app: ResolveInfo,
+            x: Float,
+            y: Float,
+            size: Float
+        ) {
+            val drawable = try {
+                app.loadIcon(packageManager)
+            } catch (_: Exception) {
+                null
+            } ?: return
+
+            val save = canvas.save()
+            canvas.translate(x, y)
+            canvas.scale(size / iconSize, size / iconSize)
+
+            val rect = RectF(
+                -iconSize / 2,
+                -iconSize / 2,
+                iconSize / 2,
+                iconSize / 2
+            )
+
+            paint.color = Color.argb(90, 0, 0, 0)
+            canvas.drawRoundRect(
+                rect,
+                if (squareIcons) dp(9).toFloat() else iconSize / 2,
+                if (squareIcons) dp(9).toFloat() else iconSize / 2,
+                paint
+            )
+
+            val iconSave = canvas.save()
+            val path = Path().apply {
+                if (squareIcons) {
+                    addRoundRect(
+                        rect,
+                        dp(9).toFloat(),
+                        dp(9).toFloat(),
+                        Path.Direction.CW
+                    )
+                } else {
+                    addCircle(0f, 0f, iconSize / 2, Path.Direction.CW)
+                }
+            }
+            canvas.clipPath(path)
+
+            drawable.setBounds(
+                (-iconSize / 2).toInt(),
+                (-iconSize / 2).toInt(),
+                (iconSize / 2).toInt(),
+                (iconSize / 2).toInt()
+            )
+            drawable.draw(canvas)
+            canvas.restoreToCount(iconSave)
+
+            canvas.restoreToCount(save)
+
+            val label = app.loadLabel(packageManager).toString()
+            textPaint.textSize = dp(11).toFloat()
+            canvas.drawText(
+                label.take(14),
+                x,
+                y + size / 2 + dp(16),
+                textPaint
+            )
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) {
+                val nearest = iconPositions.minByOrNull {
+                    val dx = event.x - it.first
+                    val dy = event.y - it.second
+                    dx * dx + dy * dy
+                }
+
+                if (nearest != null) {
+                    val dx = event.x - nearest.first
+                    val dy = event.y - nearest.second
+                    val hitRadius = iconSize * 0.9f
+
+                    if (dx * dx + dy * dy < hitRadius * hitRadius) {
+                        val app = nearest.third
+                        val launchIntent = Intent(
+                            Intent.ACTION_MAIN
+                        ).apply {
+                            addCategory(Intent.CATEGORY_LAUNCHER)
+                            setClassName(
+                                app.activityInfo.packageName,
+                                app.activityInfo.name
+                            )
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+
+                        try {
+                            startActivity(launchIntent)
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Unable to open app",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+                performClick()
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
     }
 }
