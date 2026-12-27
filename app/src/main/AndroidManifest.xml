@@ -7,7 +7,7 @@
         </intent>
     </queries>
     <application android:icon="@drawable/logo" android:label="Nova Orbit"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Nova">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
