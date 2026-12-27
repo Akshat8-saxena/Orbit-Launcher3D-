@@ -183,6 +183,7 @@ public class OrbitView extends View implements SensorEventListener {
 
         List<MainActivity.App> ring = new ArrayList<>();
         for (MainActivity.App app : apps) if (!docked.contains(app.pkg)) ring.add(app);
+        if (!wide && ring.size() > 8) ring = ring.subList(0, 8);
         int n = ring.size();
         Integer[] order = new Integer[n];
         double[] ang = new double[n];
