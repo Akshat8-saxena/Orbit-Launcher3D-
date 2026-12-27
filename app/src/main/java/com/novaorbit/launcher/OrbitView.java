@@ -134,6 +134,7 @@ public class OrbitView extends View implements SensorEventListener {
     @Override
     protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight(), cx = w / 2, cy = h * 0.48f;
+        boolean wide = w > h;
         long now = SystemClock.uptimeMillis();
         double dt = Math.min(now - last, 50) / 1000.0;
         last = now;
@@ -142,13 +143,19 @@ public class OrbitView extends View implements SensorEventListener {
         if (now - statsAt > 5000) readStats(now);
 
         background(c, w, h, now);
-        hud(c, cx, cy, w * 0.18f, now);
+        hud(c, cx, cy, wide ? h * 0.17f : w * 0.18f, now);
 
         float k = Math.min(1f, (now - born) / 600f);
         k = 1 - (1 - k) * (1 - k);
-        float rx = w * 0.38f * k;
-        float ry = style == 1 ? rx : style == 2 ? rx * 0.8f : h * 0.25f * k;
-        float tilt = style == 2 ? -20 : 0;
+        float rx = w * (wide ? 0.30f : 0.38f);
+        float ry = style == 1 ? rx : style == 2 ? rx * 0.8f : h * 0.25f;
+        if (wide) {
+            ry = h * 0.34f;
+            if (style == 1) rx = ry;
+        }
+        rx *= k;
+        ry *= k;
+        float tilt = style == 2 ? (wide ? -8 : -20) : 0;
         line(fade(70), 1);
         c.save();
         c.rotate(tilt, cx, cy);
@@ -161,17 +168,18 @@ public class OrbitView extends View implements SensorEventListener {
                 cx, cy + 8 * dp, 34, Color.WHITE, true);
         if (clock != 0) text(c, android.text.format.DateFormat.format("EEE  d MMM", date)
                 .toString().toUpperCase(), cx, cy + 32 * dp, 12, accent(), false);
-        text(c, weather, cx, 72 * dp, 19, Color.WHITE, true);
+        float tx = wide ? 110 * dp : cx;
+        text(c, weather, tx, (wide ? 40 : 72) * dp, 19, Color.WHITE, true);
         text(c, "BATTERY " + battery + "%   •   RAM " + ram + "%",
-                cx, 100 * dp, 12, accent(), false);
+                tx, (wide ? 66 : 100) * dp, 12, accent(), false);
         text(c, hour < 12 ? "GOOD MORNING" : hour < 17 ? "GOOD AFTERNOON" : "GOOD EVENING",
-                cx, 138 * dp, 15, Color.WHITE, true);
-        text(c, "▲  ALL APPS", cx, h - 48 * dp, 15, Color.WHITE, true);
-        text(c, "⚙", w - 40 * dp, h - 45 * dp, 26, accent(), true);
+                tx, (wide ? 96 : 138) * dp, 15, Color.WHITE, true);
+        text(c, "▲  ALL APPS", tx, h - (wide ? 28 : 48) * dp, 15, Color.WHITE, true);
+        text(c, "⚙", w - 40 * dp, h - (wide ? 28 : 45) * dp, 26, accent(), true);
 
         boxes.clear();
         hits.clear();
-        drawDock(c, cx, h - 120 * dp);
+        drawDock(c, w, h, wide);
 
         List<MainActivity.App> ring = new ArrayList<>();
         for (MainActivity.App app : apps) if (!docked.contains(app.pkg)) ring.add(app);
@@ -191,7 +199,7 @@ public class OrbitView extends View implements SensorEventListener {
             float y = cy + (float) (px * Math.sin(t) + py * Math.cos(t));
             float half = (22 + 4 * depth) * dp;
             MainActivity.App app = ring.get(i);
-            icon(c, app, x, y, half, (int) (215 + 40 * depth));
+            icon(c, app, x, y, half, (int) (235 + 20 * depth));
             String name = app.name.length() > 10 ? app.name.substring(0, 9) + "…" : app.name;
             text(c, name, x, y + half + 14 * dp, 11, Color.WHITE, false);
         }
@@ -210,19 +218,23 @@ public class OrbitView extends View implements SensorEventListener {
         hits.add(a);
     }
 
-    private void drawDock(Canvas c, float cx, float y) {
+        private void drawDock(Canvas c, float w, float h, boolean wide) {
         if (dock.isEmpty()) return;
-        float step = 72 * dp, left = cx - step * (dock.size() - 1) / 2;
-        RectF panel = new RectF(left - 40 * dp, y - 34 * dp,
-                2 * cx - left + 40 * dp, y + 34 * dp);
+        float step = (wide ? 60 : 72) * dp, span = step * (dock.size() - 1);
+        float x = wide ? w - 46 * dp : (w - span) / 2;
+        float y = wide ? (h - span) / 2 - 20 * dp : h - 120 * dp;
+        float pad = (wide ? 30 : 38) * dp;
+        RectF panel = new RectF(x - pad, y - pad,
+                (wide ? x : x + span) + pad, (wide ? y + span : y) + pad);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0x88000000);
-        c.drawRoundRect(panel, 34 * dp, 34 * dp, p);
+        c.drawRoundRect(panel, pad, pad, p);
         line(fade(130), 1);
-        c.drawRoundRect(panel, 34 * dp, 34 * dp, p);
+        c.drawRoundRect(panel, pad, pad, p);
         for (int i = 0; i < dock.size(); i++)
-            icon(c, dock.get(i), left + i * step, y, 22 * dp, 255);
-    }
+            icon(c, dock.get(i), x + (wide ? 0 : i * step), y + (wide ? i * step : 0),
+                    22 * dp, 255);
+        }
 
     private void hud(Canvas c, float cx, float cy, float r, long now) {
         for (int i = 0; i < 2; i++) {
