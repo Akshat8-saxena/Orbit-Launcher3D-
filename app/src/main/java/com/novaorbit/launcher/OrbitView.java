@@ -67,7 +67,7 @@ public class OrbitView extends View implements SensorEventListener {
         });
     }
 
-    private void loadDock() {
+        private void loadDock() {
         PackageManager pm = main.getPackageManager();
         Intent[] wanted = {
                 new Intent(Intent.ACTION_DIAL),
@@ -76,16 +76,23 @@ public class OrbitView extends View implements SensorEventListener {
                 new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)};
         for (Intent i : wanted) {
             ResolveInfo r = pm.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
-            if (r == null) continue;
-            String pkg = r.activityInfo.packageName;
-            if (pm.getLaunchIntentForPackage(pkg) == null || !docked.add(pkg)) continue;
+            if (r == null || pm.getLaunchIntentForPackage(r.activityInfo.packageName) == null) {
+                r = null;
+                for (ResolveInfo other : pm.queryIntentActivities(i, 0)) {
+                    if (pm.getLaunchIntentForPackage(other.activityInfo.packageName) != null) {
+                        r = other;
+                        break;
+                    }
+                }
+            }
+            if (r == null || !docked.add(r.activityInfo.packageName)) continue;
             MainActivity.App a = new MainActivity.App();
-            a.pkg = pkg;
+            a.pkg = r.activityInfo.packageName;
             a.name = r.activityInfo.applicationInfo.loadLabel(pm).toString();
             a.icon = r.activityInfo.applicationInfo.loadIcon(pm);
             dock.add(a);
         }
-    }
+        }
 
     int accent() {
         return wall == 1 ? 0xFFFF2BD6 : wall == 2 ? 0xFF39FF14 : 0xFF00E5FF;
