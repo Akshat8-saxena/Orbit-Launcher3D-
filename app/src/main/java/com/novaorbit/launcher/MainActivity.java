@@ -3,6 +3,7 @@ package com.novaorbit.launcher;
 import android.app.*;
 import android.content.*;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -60,7 +61,7 @@ public class MainActivity extends Activity {
     private void refresh() {
         List<App> top = new ArrayList<>(apps);
         top.sort((a, b) -> score(b) - score(a));
-        orbit.apps = top.subList(0, Math.min(8, top.size()));
+        orbit.apps = top.subList(0, Math.min(12, top.size()));
         orbit.style = prefs.getInt("orbit", 0);
         orbit.clock = prefs.getInt("clock", 0);
         orbit.wall = prefs.getInt("wall", 0);
@@ -94,14 +95,25 @@ public class MainActivity extends Activity {
 
     void drawer() {
         Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        float dp = getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xF2030A18);
+        box.setPadding((int) (10 * dp), (int) (16 * dp), (int) (10 * dp), 0);
         EditText search = new EditText(this);
         search.setHint("Search apps");
         search.setSingleLine();
-        ListView list = new ListView(this);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(30 * dp);
+        pill.setStroke((int) (2 * dp), orbit.accent());
+        search.setBackground(pill);
+        search.setPadding((int) (20 * dp), (int) (12 * dp), (int) (20 * dp), (int) (12 * dp));
+        GridView grid = new GridView(this);
+        grid.setNumColumns(4);
+        grid.setVerticalSpacing((int) (18 * dp));
+        grid.setPadding(0, (int) (18 * dp), 0, 0);
         List<App> shown = new ArrayList<>(apps);
-        int size = (int) (44 * getResources().getDisplayMetrics().density);
+        int size = (int) (52 * dp);
         ArrayAdapter<App> adapter = new ArrayAdapter<App>(this,
                 android.R.layout.simple_list_item_1, shown) {
             @Override
@@ -109,14 +121,19 @@ public class MainActivity extends Activity {
                 TextView t = (TextView) super.getView(pos, old, parent);
                 App a = getItem(pos);
                 t.setText(a.name);
+                t.setTextSize(12);
+                t.setSingleLine();
+                t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, 0, 0, 0);
                 Drawable icon = a.icon.getConstantState().newDrawable().mutate();
+                icon.setAlpha(255);
                 icon.setBounds(0, 0, size, size);
-                t.setCompoundDrawables(icon, null, null, null);
-                t.setCompoundDrawablePadding(size / 3);
+                t.setCompoundDrawables(null, icon, null, null);
                 return t;
             }
         };
-        list.setAdapter(adapter);
+        grid.setAdapter(adapter);
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -127,28 +144,29 @@ public class MainActivity extends Activity {
                 adapter.notifyDataSetChanged();
             }
         });
-        list.setOnItemClickListener((p, v, i, id) -> { dialog.dismiss(); open(shown.get(i)); });
-        list.setOnItemLongClickListener((p, v, i, id) -> { appMenu(shown.get(i)); return true; });
+        grid.setOnItemClickListener((p, v, i, id) -> { dialog.dismiss(); open(shown.get(i)); });
+        grid.setOnItemLongClickListener((p, v, i, id) -> { appMenu(shown.get(i)); return true; });
         box.addView(search);
-        box.addView(list);
+        box.addView(grid);
         dialog.setContentView(box);
         dialog.show();
     }
 
     void settings() {
-        String[] items = {"Orbit style", "Clock style", "Wallpaper", "Spin speed", "Weather city"};
+        String[] items = {"Orbit style", "Clock style", "Theme", "Spin speed", "Weather city"};
         new AlertDialog.Builder(this).setTitle("Settings").setItems(items, (d, i) -> {
             if (i == 0) pick("orbit", "Ellipse", "Circle", "Tilted");
-            else if (i == 1) pick("clock", "Simple", "With date", "Blue glow");
-            else if (i == 2) pick("wall", "Starfield", "Nebula", "Neon grid");
+            else if (i == 1) pick("clock", "Time only", "With date");
+            else if (i == 2) pick("wall", "Cyan HUD", "Neon Magenta", "Matrix Green");
             else if (i == 3) pick("speed", "Off", "Slow", "Fast");
             else city();
         }).show();
     }
 
     private void pick(String key, String... names) {
+        int current = prefs.getInt(key, key.equals("speed") ? 1 : 0);
         new AlertDialog.Builder(this).setSingleChoiceItems(names,
-                prefs.getInt(key, key.equals("speed") ? 1 : 0), (d, i) -> {
+                Math.min(current, names.length - 1), (d, i) -> {
             prefs.edit().putInt(key, i).apply();
             refresh();
             d.dismiss();
