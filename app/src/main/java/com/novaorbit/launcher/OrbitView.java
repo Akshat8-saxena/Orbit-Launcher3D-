@@ -2,10 +2,15 @@ package com.novaorbit.launcher;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.*;
 import android.hardware.*;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.view.*;
 import java.util.*;
 
@@ -17,13 +22,15 @@ public class OrbitView extends View implements SensorEventListener {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<RectF> boxes = new ArrayList<>();
     private final List<MainActivity.App> hits = new ArrayList<>();
+    private final List<MainActivity.App> dock = new ArrayList<>();
+    private final Set<String> docked = new HashSet<>();
     private final float dp;
     private final GestureDetector gestures;
     private final SensorManager sensors;
     private double angle, push;
     private float tiltX, tiltY;
-    private long last, statsAt;
-    private String stats = "";
+    private long last, born, statsAt;
+    private int battery, ram;
 
     OrbitView(MainActivity m) {
         super(m);
@@ -31,14 +38,17 @@ public class OrbitView extends View implements SensorEventListener {
         dp = getResources().getDisplayMetrics().density;
         sensors = (SensorManager) m.getSystemService(Context.SENSOR_SERVICE);
         p.setTextAlign(Paint.Align.CENTER);
+        loadDock();
         gestures = new GestureDetector(m, new GestureDetector.SimpleOnGestureListener() {
             public boolean onDown(MotionEvent e) { push = 0; return true; }
             public boolean onSingleTapUp(MotionEvent e) {
                 MainActivity.App a = at(e.getX(), e.getY());
-                if (a != null) main.open(a);
-                else if (e.getY() > getHeight() - 100 * dp) {
+                if (a != null) {
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    main.open(a);
+                } else if (e.getY() > getHeight() - 90 * dp) {
                     if (e.getX() > getWidth() - 80 * dp) main.settings(); else main.drawer();
-                } else if (e.getY() < 130 * dp) main.city();
+                } else if (e.getY() < 150 * dp) main.city();
                 return true;
             }
             public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
@@ -57,6 +67,26 @@ public class OrbitView extends View implements SensorEventListener {
         });
     }
 
+    private void loadDock() {
+        PackageManager pm = main.getPackageManager();
+        Intent[] wanted = {
+                new Intent(Intent.ACTION_DIAL),
+                new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+                new Intent(Intent.ACTION_VIEW, Uri.parse("https://google.com")),
+                new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)};
+        for (Intent i : wanted) {
+            ResolveInfo r = pm.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+            if (r == null) continue;
+            String pkg = r.activityInfo.packageName;
+            if (pm.getLaunchIntentForPackage(pkg) == null || !docked.add(pkg)) continue;
+            MainActivity.App a = new MainActivity.App();
+            a.pkg = pkg;
+            a.name = r.activityInfo.applicationInfo.loadLabel(pm).toString();
+            a.icon = r.activityInfo.applicationInfo.loadIcon(pm);
+            dock.add(a);
+        }
+    }
+
     int accent() {
         return wall == 1 ? 0xFFFF2BD6 : wall == 2 ? 0xFF39FF14 : 0xFF00E5FF;
     }
@@ -68,6 +98,7 @@ public class OrbitView extends View implements SensorEventListener {
     @Override
     protected void onWindowVisibilityChanged(int v) {
         super.onWindowVisibilityChanged(v);
+        if (v == VISIBLE) born = SystemClock.uptimeMillis();
         if (sensors == null) return;
         sensors.unregisterListener(this);
         Sensor s = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -95,82 +126,123 @@ public class OrbitView extends View implements SensorEventListener {
 
     @Override
     protected void onDraw(Canvas c) {
-        float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2;
+        float w = getWidth(), h = getHeight(), cx = w / 2, cy = h * 0.48f;
         long now = SystemClock.uptimeMillis();
         double dt = Math.min(now - last, 50) / 1000.0;
         last = now;
         angle += ((speed == 0 ? 0 : speed == 1 ? 0.12 : 0.35) + push) * dt;
         push *= Math.pow(0.1, dt);
+        if (now - statsAt > 5000) readStats(now);
 
         background(c, w, h, now);
-        hud(c, cx, cy, w, now);
+        hud(c, cx, cy, w * 0.18f, now);
 
-        float rx = w * 0.38f;
-        float ry = style == 1 ? rx : style == 2 ? rx * 0.8f : h * 0.3f;
+        float k = Math.min(1f, (now - born) / 600f);
+        k = 1 - (1 - k) * (1 - k);
+        float rx = w * 0.38f * k;
+        float ry = style == 1 ? rx : style == 2 ? rx * 0.8f : h * 0.25f * k;
         float tilt = style == 2 ? -20 : 0;
         line(fade(70), 1);
         c.save();
         c.rotate(tilt, cx, cy);
         c.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, p);
         c.restore();
-        p.setStyle(Paint.Style.FILL);
 
         Date date = new Date();
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         text(c, android.text.format.DateFormat.getTimeFormat(main).format(date),
-                cx, cy + 10 * dp, 38, Color.WHITE, true);
+                cx, cy + 8 * dp, 34, Color.WHITE, true);
         if (clock != 0) text(c, android.text.format.DateFormat.format("EEE  d MMM", date)
-                .toString().toUpperCase(), cx, cy + 36 * dp, 13, accent(), false);
-        text(c, weather, cx, 80 * dp, 18, Color.WHITE, true);
-        if (now - statsAt > 5000) readStats(now);
-        text(c, stats, cx, 108 * dp, 12, accent(), false);
-        text(c, "▲  ALL APPS", cx, h - 55 * dp, 15, Color.WHITE, true);
-        text(c, "⚙", w - 40 * dp, h - 52 * dp, 26, accent(), true);
+                .toString().toUpperCase(), cx, cy + 32 * dp, 12, accent(), false);
+        text(c, weather, cx, 72 * dp, 19, Color.WHITE, true);
+        text(c, "BATTERY " + battery + "%   •   RAM " + ram + "%",
+                cx, 100 * dp, 12, accent(), false);
+        text(c, hour < 12 ? "GOOD MORNING" : hour < 17 ? "GOOD AFTERNOON" : "GOOD EVENING",
+                cx, 138 * dp, 15, Color.WHITE, true);
+        text(c, "▲  ALL APPS", cx, h - 48 * dp, 15, Color.WHITE, true);
+        text(c, "⚙", w - 40 * dp, h - 45 * dp, 26, accent(), true);
 
-        int n = apps.size();
-        Integer[] order = new Integer[n];
-        double[] a = new double[n];
-        for (int i = 0; i < n; i++) {
-            order[i] = i;
-            a[i] = angle + i * 2 * Math.PI / n;
-        }
-        Arrays.sort(order, Comparator.comparingDouble(i -> Math.sin(a[i])));
         boxes.clear();
         hits.clear();
+        drawDock(c, cx, h - 120 * dp);
+
+        List<MainActivity.App> ring = new ArrayList<>();
+        for (MainActivity.App app : apps) if (!docked.contains(app.pkg)) ring.add(app);
+        int n = ring.size();
+        Integer[] order = new Integer[n];
+        double[] ang = new double[n];
+        for (int i = 0; i < n; i++) {
+            order[i] = i;
+            ang[i] = angle + i * 2 * Math.PI / n;
+        }
+        Arrays.sort(order, Comparator.comparingDouble(i -> Math.sin(ang[i])));
         double t = Math.toRadians(tilt);
         for (int i : order) {
-            double px = rx * Math.cos(a[i]), py = ry * Math.sin(a[i]);
-            float depth = (float) Math.sin(a[i]);
+            double px = rx * Math.cos(ang[i]), py = ry * Math.sin(ang[i]);
+            float depth = (float) Math.sin(ang[i]);
             float x = cx + (float) (px * Math.cos(t) - py * Math.sin(t));
             float y = cy + (float) (px * Math.sin(t) + py * Math.cos(t));
-            float half = (23 + 5 * depth) * dp;
-            RectF box = new RectF(x - half, y - half, x + half, y + half);
-            p.setColor(fade(45));
-            c.drawCircle(x, y, half * 1.3f, p);
-            MainActivity.App app = apps.get(i);
-            app.icon.setAlpha((int) (215 + 40 * depth));
-            app.icon.setBounds((int) box.left, (int) box.top,
-                    (int) box.right, (int) box.bottom);
-            app.icon.draw(c);
-            boxes.add(box);
-            hits.add(app);
+            float half = (22 + 4 * depth) * dp;
+            MainActivity.App app = ring.get(i);
+            icon(c, app, x, y, half, (int) (215 + 40 * depth));
+            String name = app.name.length() > 10 ? app.name.substring(0, 9) + "…" : app.name;
+            text(c, name, x, y + half + 14 * dp, 11, Color.WHITE, false);
         }
         postInvalidateOnAnimation();
     }
 
-    private void hud(Canvas c, float cx, float cy, float w, long now) {
-        for (int i = 0; i < 3; i++) {
-            float r = w * 0.18f + i * 8 * dp;
-            float start = (now / (20f + i * 12)) % 360 * (i == 1 ? -1 : 1);
-            line(fade(180 - i * 50), i == 0 ? 3 : 1);
-            RectF ring = new RectF(cx - r, cy - r, cx + r, cy + r);
+    private void icon(Canvas c, MainActivity.App a, float x, float y, float half, int alpha) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(fade(45));
+        c.drawCircle(x, y, half * 1.25f, p);
+        a.icon.setAlpha(alpha);
+        a.icon.setBounds((int) (x - half), (int) (y - half),
+                (int) (x + half), (int) (y + half));
+        a.icon.draw(c);
+        boxes.add(new RectF(x - half, y - half, x + half, y + half));
+        hits.add(a);
+    }
+
+    private void drawDock(Canvas c, float cx, float y) {
+        if (dock.isEmpty()) return;
+        float step = 72 * dp, left = cx - step * (dock.size() - 1) / 2;
+        RectF panel = new RectF(left - 40 * dp, y - 34 * dp,
+                2 * cx - left + 40 * dp, y + 34 * dp);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x88000000);
+        c.drawRoundRect(panel, 34 * dp, 34 * dp, p);
+        line(fade(130), 1);
+        c.drawRoundRect(panel, 34 * dp, 34 * dp, p);
+        for (int i = 0; i < dock.size(); i++)
+            icon(c, dock.get(i), left + i * step, y, 22 * dp, 255);
+    }
+
+    private void hud(Canvas c, float cx, float cy, float r, long now) {
+        for (int i = 0; i < 2; i++) {
+            float rr = r + i * 9 * dp;
+            float start = (now / (20f + i * 14)) % 360 * (i == 0 ? 1 : -1);
+            RectF ring = new RectF(cx - rr, cy - rr, cx + rr, cy + rr);
+            line(fade(170 - i * 70), i == 0 ? 3 : 1);
             c.drawArc(ring, start, 100, false, p);
             c.drawArc(ring, start + 180, 60, false, p);
         }
+        float out = r + 18 * dp;
+        line(fade(40), 3);
+        c.drawCircle(cx, cy, out, p);
+        line(accent(), 3);
+        c.drawArc(new RectF(cx - out, cy - out, cx + out, cy + out),
+                -90, battery * 3.6f, false, p);
+        double s = (System.currentTimeMillis() % 60000) / 60000.0 * 2 * Math.PI - Math.PI / 2;
         p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.WHITE);
+        c.drawCircle(cx + (float) (out * Math.cos(s)), cy + (float) (out * Math.sin(s)),
+                4 * dp, p);
     }
 
     private void background(Canvas c, float w, float h, long now) {
         int top = wall == 1 ? 0xFF1A0530 : wall == 2 ? 0xFF02130A : 0xFF031426;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
         p.setShader(new LinearGradient(0, 0, 0, h, top, 0xFF010208, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
         p.setShader(null);
@@ -184,6 +256,13 @@ public class OrbitView extends View implements SensorEventListener {
             c.drawCircle(x, y, depth * 1.2f * dp, p);
         }
 
+        float s = (now % 6000) / 700f;
+        if (s < 1) {
+            line(fade((int) (220 * (1 - s))), 2);
+            float x = w * (1 - s), y = h * 0.18f + s * h * 0.15f;
+            c.drawLine(x, y, x + 60 * dp, y - 24 * dp, p);
+        }
+
         float horizon = h * 0.78f, shift = (now % 1500) / 1500f;
         line(fade(60), 1);
         for (int i = -8; i <= 8; i++)
@@ -193,7 +272,6 @@ public class OrbitView extends View implements SensorEventListener {
             float y = horizon + (h - horizon) * k * k;
             c.drawLine(0, y, w, y, p);
         }
-        p.setStyle(Paint.Style.FILL);
     }
 
     private void readStats(long now) {
@@ -202,8 +280,8 @@ public class OrbitView extends View implements SensorEventListener {
         ActivityManager am = (ActivityManager) main.getSystemService(Context.ACTIVITY_SERVICE);
         ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
         am.getMemoryInfo(m);
-        stats = "BATTERY " + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-                + "%   •   RAM " + (100 - m.availMem * 100 / m.totalMem) + "%";
+        battery = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        ram = (int) (100 - m.availMem * 100 / m.totalMem);
     }
 
     private void line(int color, float width) {
@@ -213,6 +291,7 @@ public class OrbitView extends View implements SensorEventListener {
     }
 
     private void text(Canvas c, String s, float x, float y, int size, int color, boolean glow) {
+        p.setStyle(Paint.Style.FILL);
         p.setColor(color);
         p.setTextSize(size * dp);
         if (glow) p.setShadowLayer(14 * dp, 0, 0, accent());
